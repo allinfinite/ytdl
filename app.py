@@ -251,7 +251,7 @@ def index():
                 # Add to queue
                 add_to_queue(url)
                 queue_urls = get_queue()
-                return render_template("index.html", 
+                return render_template("Index.html", 
                                       queue_message=f"Added to queue: {url}",
                                       queue_urls=queue_urls,
                                       queue_count=len(queue_urls))
@@ -261,17 +261,17 @@ def index():
                     filename = download_video(url, audio_only=True)
                     is_audio = filename.endswith('.mp3') or filename.endswith('.m4a') or filename.endswith('.opus')
                     
-                    return render_template("index.html", 
+                    return render_template("Index.html", 
                                         filename=os.path.basename(filename),
                                         is_audio=is_audio,
                                         download_path=f"/download/{os.path.basename(filename)}")
                 except Exception as e:
-                    return render_template("index.html", error=str(e))
+                    return render_template("Index.html", error=str(e))
             elif download_option == "audio_queue":
                 # Add to queue as audio-only
                 add_to_queue(f"{url}|audio")
                 queue_urls = get_queue()
-                return render_template("index.html", 
+                return render_template("Index.html", 
                                       queue_message=f"Added to queue (audio only): {url}",
                                       queue_urls=queue_urls,
                                       queue_count=len(queue_urls))
@@ -283,18 +283,18 @@ def index():
                     is_image = any(filename.endswith(ext) for ext in ['.jpg', '.jpeg', '.png', '.webp'])
                     is_storyboard = filename.endswith('.mhtml')
                     
-                    return render_template("index.html", 
+                    return render_template("Index.html", 
                                         filename=os.path.basename(filename),
                                         is_image=is_image,
                                         is_storyboard=is_storyboard,
                                         download_path=f"/download/{os.path.basename(filename)}")
                 except Exception as e:
-                    return render_template("index.html", error=str(e))
+                    return render_template("Index.html", error=str(e))
     
     # Get the current queue for display
     queue_urls = get_queue()
     
-    return render_template("index.html", 
+    return render_template("Index.html", 
                           queue_urls=queue_urls,
                           queue_count=len(queue_urls),
                           queue_processing=queue_processing,
