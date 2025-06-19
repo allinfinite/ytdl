@@ -81,12 +81,21 @@ def process_queue_background():
             # Build command based on URL type and format
             cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
             
+            # Add common options to prevent storyboard downloads
+            cmd.extend([
+                "--no-write-info-json",
+                "--no-write-description",
+                "--no-write-thumbnail",
+                "--no-write-annotations"
+            ])
+            
             if is_audio:
                 # Audio-only options
                 cmd.extend([
                     "--extract-audio",
                     "--audio-format", "mp3",
                     "--audio-quality", "0",  # Best quality
+                    "--format", "bestaudio"  # Ensure we get audio, not storyboard
                 ])
                 
                 if is_playlist:
@@ -101,7 +110,11 @@ def process_queue_background():
                         "-o", f"{DOWNLOAD_DIR}/%(title)s.%(ext)s",
                     ])
             else:
-                # Normal video options
+                # Normal video options - specify format to avoid storyboards
+                cmd.extend([
+                    "--format", "best[height<=1080]/best[height<=720]/best"  # Prefer good quality video
+                ])
+                
                 if is_playlist:
                     cmd.extend([
                         "-i",
@@ -119,7 +132,14 @@ def process_queue_background():
             
             # Run the command
             print(f"Processing: {actual_url}")
+            print(f"Command: {' '.join(cmd)}")
             process = subprocess.run(cmd, capture_output=True, text=True)
+            
+            # Debug output
+            if process.stdout:
+                print(f"STDOUT: {process.stdout}")
+            if process.stderr:
+                print(f"STDERR: {process.stderr}")
             
             # Update progress and remove from queue
             if process.returncode == 0:
@@ -173,18 +193,28 @@ def download_video(url, audio_only=False):
     # Build command with options based on whether audio_only is specified
     cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
     
+    # Add common options to prevent storyboard downloads
+    cmd.extend([
+        "--no-write-info-json",
+        "--no-write-description",
+        "--no-write-thumbnail",
+        "--no-write-annotations"
+    ])
+    
     if audio_only:
         # Audio-only options
         cmd.extend([
             "--extract-audio",
             "--audio-format", "mp3",
             "--audio-quality", "0",  # Best quality
+            "--format", "bestaudio",  # Ensure we get audio, not storyboard
             "--no-playlist",
             "-o", os.path.join(DOWNLOAD_DIR, f"{base_output}.%(ext)s"),
         ])
     else:
-        # Normal video options
+        # Normal video options - specify format to avoid storyboards
         cmd.extend([
+            "--format", "best[height<=1080]/best[height<=720]/best",  # Prefer good quality video
             "--no-playlist",
             "-o", os.path.join(DOWNLOAD_DIR, f"{base_output}.%(ext)s"),
         ])
