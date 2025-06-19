@@ -78,64 +78,6 @@ def process_queue_background():
             # Determine if it's a playlist
             is_playlist = "playlist" in actual_url or "list=" in actual_url
             
-            # Build command based on URL type and format
-            cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
-            
-            # Add enhanced anti-detection options
-            cmd.extend([
-                "--no-write-info-json",
-                "--no-write-description", 
-                "--no-write-thumbnail",
-                "--no-write-annotations",
-                "--sleep-interval", "1",
-                "--max-sleep-interval", "5",
-                "--extractor-retries", "3",
-                "--fragment-retries", "3",
-                "--skip-unavailable-fragments",
-                "--abort-on-unavailable-fragment"
-            ])
-            
-            if is_audio:
-                # Audio-only options
-                cmd.extend([
-                    "--extract-audio",
-                    "--audio-format", "mp3",
-                    "--audio-quality", "0",  # Best quality
-                    "--format", "bestaudio"  # Ensure we get audio, not storyboard
-                ])
-                
-                if is_playlist:
-                    cmd.extend([
-                        "-i",
-                        "--yes-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(playlist)s/%(playlist_index)s - %(title)s.%(ext)s",
-                    ])
-                else:
-                    cmd.extend([
-                        "--no-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(title)s.%(ext)s",
-                    ])
-            else:
-                # Normal video options - specify format to avoid storyboards
-                cmd.extend([
-                    "--format", "best[height<=1080]/best[height<=720]/best"  # Prefer good quality video
-                ])
-                
-                if is_playlist:
-                    cmd.extend([
-                        "-i",
-                        "--yes-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(playlist)s/%(playlist_index)s - %(title)s.%(ext)s",
-                    ])
-                else:
-                    cmd.extend([
-                        "--no-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(title)s.%(ext)s",
-                    ])
-            
-            # Add the URL
-            cmd.append(actual_url)
-            
             # Try fallback download strategies for problematic videos
             print(f"Processing: {actual_url}")
             
@@ -182,55 +124,14 @@ def remove_first_url_from_queue():
 
 # Function to download a video directly (for backward compatibility)
 def download_video(url, audio_only=False):
-    """Download a single video directly"""
+    """Download a single video directly using fallback strategies"""
     # Clean the URL
     url = url.strip()
     
-    # Get base filename from URL for tracking
-    import hashlib
-    url_hash = hashlib.md5(url.encode()).hexdigest()[:8]
-    base_output = f"download_{url_hash}"
+    print(f"Direct download: {url}")
     
-    # Build command with options based on whether audio_only is specified
-    cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
-    
-    # Add enhanced anti-detection options
-    cmd.extend([
-        "--no-write-info-json",
-        "--no-write-description",
-        "--no-write-thumbnail",
-        "--no-write-annotations",
-        "--sleep-interval", "1",
-        "--max-sleep-interval", "5",
-        "--extractor-retries", "3",
-        "--fragment-retries", "3",
-        "--skip-unavailable-fragments",
-        "--abort-on-unavailable-fragment"
-    ])
-    
-    if audio_only:
-        # Audio-only options
-        cmd.extend([
-            "--extract-audio",
-            "--audio-format", "mp3",
-            "--audio-quality", "0",  # Best quality
-            "--format", "bestaudio",  # Ensure we get audio, not storyboard
-            "--no-playlist",
-            "-o", os.path.join(DOWNLOAD_DIR, f"{base_output}.%(ext)s"),
-        ])
-    else:
-        # Normal video options - specify format to avoid storyboards
-        cmd.extend([
-            "--format", "best[height<=1080]/best[height<=720]/best",  # Prefer good quality video
-            "--no-playlist",
-            "-o", os.path.join(DOWNLOAD_DIR, f"{base_output}.%(ext)s"),
-        ])
-    
-    # Add the URL
-    cmd.append(url)
-    
-    print(f"Running command: {' '.join(cmd)}")
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    # Use the fallback strategy for direct downloads too
+    result = download_with_fallback(url, DOWNLOAD_DIR, audio_only, is_playlist=False)
     
     if result.returncode != 0:
         print("Error output:", result.stderr)
@@ -238,8 +139,10 @@ def download_video(url, audio_only=False):
     
     # Find the downloaded file
     for file in os.listdir(DOWNLOAD_DIR):
-        if file.startswith(base_output):
-            return os.path.join(DOWNLOAD_DIR, file)
+        if not file.startswith('.') and os.path.isfile(os.path.join(DOWNLOAD_DIR, file)):
+            # Get the most recently created file
+            file_path = os.path.join(DOWNLOAD_DIR, file)
+            return file_path
     
     raise Exception("Download completed but couldn't find the file")
 
@@ -488,32 +391,46 @@ def get_file_type(filename):
 
 def download_with_fallback(url, download_dir, is_audio=False, is_playlist=False):
     """Download with multiple fallback strategies for problematic videos"""
+    print(f"🚀 Starting fallback download for: {url}")
+    print(f"   Options: audio={is_audio}, playlist={is_playlist}")
+    
     base_cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
     
-    # Strategy 1: Standard download with anti-detection
+    # Enhanced strategies to handle YouTube's latest protection
     strategies = [
         {
-            "name": "Standard with anti-detection",
+            "name": "Standard with enhanced anti-detection",
             "options": [
                 "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
                 "--sleep-interval", "1", "--max-sleep-interval", "5",
-                "--extractor-retries", "3", "--fragment-retries", "3"
+                "--extractor-retries", "5", "--fragment-retries", "5",
+                "--throttled-rate", "100K"
             ]
         },
         {
-            "name": "Cookies from browser fallback",
+            "name": "Mobile client simulation",
             "options": [
-                "--cookies-from-browser", "chrome",
+                "--user-agent", "com.google.android.youtube/17.31.35 (Linux; U; Android 11) gzip",
                 "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
-                "--sleep-interval", "2", "--max-sleep-interval", "8"
+                "--sleep-interval", "2", "--max-sleep-interval", "8",
+                "--extractor-retries", "5"
             ]
         },
         {
-            "name": "No cookies (anonymous)",
+            "name": "TV client fallback",
             "options": [
                 "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
                 "--sleep-interval", "3", "--max-sleep-interval", "10",
-                "--extractor-retries", "5"
+                "--extractor-retries", "5",
+                "--extractor-args", "youtube:player_client=tv"
+            ]
+        },
+        {
+            "name": "No cookies with generic format",
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "5", "--max-sleep-interval", "15",
+                "--extractor-retries", "3"
             ]
         }
     ]
@@ -522,9 +439,11 @@ def download_with_fallback(url, download_dir, is_audio=False, is_playlist=False)
         print(f"Trying strategy {i+1}: {strategy['name']}")
         
         cmd = base_cmd.copy()
-        if i > 1:  # No cookies strategy
-            cmd = ["yt-dlp", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
-        elif i == 1:  # Browser cookies strategy
+        if i == 1:  # Mobile client - override user agent
+            cmd = ["yt-dlp", "--cookies", "cookies.txt"]
+        elif i == 2:  # TV client - use cookies with TV client
+            cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
+        elif i >= 3:  # No cookies strategy
             cmd = ["yt-dlp", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
         
         cmd.extend(strategy["options"])
@@ -533,10 +452,14 @@ def download_with_fallback(url, download_dir, is_audio=False, is_playlist=False)
         if is_audio:
             cmd.extend([
                 "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0",
-                "--format", "bestaudio"
+                "--format", "bestaudio/best[acodec!=none]"
             ])
         else:
-            cmd.extend(["--format", "best[height<=720]/best[height<=480]/best"])
+            # More flexible format selection for problematic videos
+            if i >= 2:  # For later strategies, be more permissive
+                cmd.extend(["--format", "best/bestvideo+bestaudio/worst"])
+            else:
+                cmd.extend(["--format", "best[height<=720]/best[height<=480]/best"])
         
         # Add playlist/output options
         if is_playlist:
