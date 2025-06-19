@@ -8,9 +8,10 @@ RUN apt-get update && apt-get install -y \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies directly
+# Install Python dependencies directly with latest yt-dlp
 RUN pip install --upgrade pip && \
-    pip install Flask yt-dlp Flask-CORS Werkzeug gunicorn
+    pip install Flask Flask-CORS Werkzeug gunicorn && \
+    pip install --upgrade yt-dlp
 
 # Copy application files
 COPY . .

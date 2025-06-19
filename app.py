@@ -81,12 +81,18 @@ def process_queue_background():
             # Build command based on URL type and format
             cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
             
-            # Add common options to prevent storyboard downloads
+            # Add enhanced anti-detection options
             cmd.extend([
                 "--no-write-info-json",
-                "--no-write-description",
+                "--no-write-description", 
                 "--no-write-thumbnail",
-                "--no-write-annotations"
+                "--no-write-annotations",
+                "--sleep-interval", "1",
+                "--max-sleep-interval", "5",
+                "--extractor-retries", "3",
+                "--fragment-retries", "3",
+                "--skip-unavailable-fragments",
+                "--abort-on-unavailable-fragment"
             ])
             
             if is_audio:
@@ -130,16 +136,11 @@ def process_queue_background():
             # Add the URL
             cmd.append(actual_url)
             
-            # Run the command
+            # Try fallback download strategies for problematic videos
             print(f"Processing: {actual_url}")
-            print(f"Command: {' '.join(cmd)}")
-            process = subprocess.run(cmd, capture_output=True, text=True)
             
-            # Debug output
-            if process.stdout:
-                print(f"STDOUT: {process.stdout}")
-            if process.stderr:
-                print(f"STDERR: {process.stderr}")
+            # Use fallback strategy instead of single attempt
+            process = download_with_fallback(actual_url, DOWNLOAD_DIR, is_audio, is_playlist)
             
             # Update progress and remove from queue
             if process.returncode == 0:
@@ -193,12 +194,18 @@ def download_video(url, audio_only=False):
     # Build command with options based on whether audio_only is specified
     cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
     
-    # Add common options to prevent storyboard downloads
+    # Add enhanced anti-detection options
     cmd.extend([
         "--no-write-info-json",
         "--no-write-description",
         "--no-write-thumbnail",
-        "--no-write-annotations"
+        "--no-write-annotations",
+        "--sleep-interval", "1",
+        "--max-sleep-interval", "5",
+        "--extractor-retries", "3",
+        "--fragment-retries", "3",
+        "--skip-unavailable-fragments",
+        "--abort-on-unavailable-fragment"
     ])
     
     if audio_only:
@@ -478,6 +485,81 @@ def get_file_type(filename):
         return 'image'
     else:
         return 'other'
+
+def download_with_fallback(url, download_dir, is_audio=False, is_playlist=False):
+    """Download with multiple fallback strategies for problematic videos"""
+    base_cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
+    
+    # Strategy 1: Standard download with anti-detection
+    strategies = [
+        {
+            "name": "Standard with anti-detection",
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "1", "--max-sleep-interval", "5",
+                "--extractor-retries", "3", "--fragment-retries", "3"
+            ]
+        },
+        {
+            "name": "Cookies from browser fallback",
+            "options": [
+                "--cookies-from-browser", "chrome",
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "2", "--max-sleep-interval", "8"
+            ]
+        },
+        {
+            "name": "No cookies (anonymous)",
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "3", "--max-sleep-interval", "10",
+                "--extractor-retries", "5"
+            ]
+        }
+    ]
+    
+    for i, strategy in enumerate(strategies):
+        print(f"Trying strategy {i+1}: {strategy['name']}")
+        
+        cmd = base_cmd.copy()
+        if i > 1:  # No cookies strategy
+            cmd = ["yt-dlp", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
+        elif i == 1:  # Browser cookies strategy
+            cmd = ["yt-dlp", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
+        
+        cmd.extend(strategy["options"])
+        
+        # Add format and output options
+        if is_audio:
+            cmd.extend([
+                "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0",
+                "--format", "bestaudio"
+            ])
+        else:
+            cmd.extend(["--format", "best[height<=720]/best[height<=480]/best"])
+        
+        # Add playlist/output options
+        if is_playlist:
+            cmd.extend(["-i", "--yes-playlist", "-o", f"{download_dir}/%(playlist)s/%(playlist_index)s - %(title)s.%(ext)s"])
+        else:
+            cmd.extend(["--no-playlist", "-o", f"{download_dir}/%(title)s.%(ext)s"])
+        
+        cmd.append(url)
+        
+        print(f"Command: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        
+        if result.returncode == 0:
+            print(f"✅ Success with strategy: {strategy['name']}")
+            return result
+        else:
+            print(f"❌ Strategy {i+1} failed: {result.stderr}")
+            if i < len(strategies) - 1:
+                print("Trying next strategy...")
+                time.sleep(2)  # Wait before next attempt
+    
+    print("❌ All download strategies failed")
+    return result  # Return the last failed result
 
 @app.route("/health")
 def health_check():
