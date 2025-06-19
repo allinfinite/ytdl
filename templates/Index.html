@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Downloader</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .container {
+            background-color: #f9f9f9;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button, .btn {
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 5px;
+        }
+        button:hover, .btn:hover {
+            background-color: #45a049;
+        }
+        .error {
+            color: #ff0000;
+            margin-top: 10px;
+        }
+        .success {
+            color: #4CAF50;
+            margin-top: 10px;
+        }
+        .info {
+            color: #2196F3;
+            margin-top: 10px;
+        }
+        .warning {
+            color: #ff9800;
+            margin-top: 10px;
+        }
+        .image-preview {
+            max-width: 100%;
+            margin-top: 20px;
+        }
+        .note {
+            background-color: #fff3cd;
+            border: 1px solid #ffeeba;
+            color: #856404;
+            padding: 10px;
+            border-radius: 4px;
+            margin-top: 15px;
+        }
+        .queue-item {
+            background-color: #f1f1f1;
+            padding: 8px;
+            margin: 5px 0;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .queue-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 20px;
+        }
+        .queue-status {
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .status-idle {
+            background-color: #e0e0e0;
+            color: #333;
+        }
+        .status-processing {
+            background-color: #2196F3;
+            color: white;
+        }
+        .tabs {
+            display: flex;
+            margin-bottom: 20px;
+        }
+        .tab {
+            padding: 10px 20px;
+            cursor: pointer;
+            background-color: #e0e0e0;
+            border: none;
+            border-radius: 4px 4px 0 0;
+            margin-right: 5px;
+        }
+        .tab.active {
+            background-color: #4CAF50;
+            color: white;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        .btn-danger {
+            background-color: #f44336;
+        }
+        .btn-danger:hover {
+            background-color: #d32f2f;
+        }
+        .btn-primary {
+            background-color: #2196F3;
+        }
+        .btn-primary:hover {
+            background-color: #0b7dda;
+        }
+        .download-option {
+            margin: 15px 0;
+        }
+        .radio-group {
+            display: flex;
+            align-items: center;
+        }
+        .radio-group label {
+            margin-right: 20px;
+            display: flex;
+            align-items: center;
+        }
+        .radio-group input {
+            margin-right: 5px;
+        }
+        .search-result {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 15px 0;
+            display: flex;
+            align-items: center;
+        }
+        .search-result img {
+            width: 120px;
+            height: 90px;
+            object-fit: cover;
+            border-radius: 4px;
+            margin-right: 15px;
+        }
+        .search-result-info {
+            flex: 1;
+        }
+        .search-result-title {
+            font-weight: bold;
+            margin-bottom: 5px;
+            color: #333;
+        }
+        .search-result-meta {
+            color: #666;
+            font-size: 0.9em;
+            margin-bottom: 10px;
+        }
+        .search-result-actions {
+            display: flex;
+            gap: 10px;
+        }
+        .btn-small {
+            padding: 5px 10px;
+            font-size: 0.9em;
+        }
+        .loading {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Video Downloader</h1>
+        
+        <div class="tabs">
+            <button class="tab active" onclick="showTab('direct-tab')">Direct Download</button>
+            <button class="tab" onclick="showTab('search-tab')">YouTube Search</button>
+            <button class="tab" onclick="showTab('queue-tab')">Download Queue</button>
+        </div>
+        
+        <div id="direct-tab" class="tab-content active">
+            <h2>Download Videos & Playlists</h2>
+            <form method="post" action="/">
+                <div class="form-group">
+                    <label for="url">Video or Playlist URL:</label>
+                    <input type="text" name="url" id="url" placeholder="Enter YouTube or Vimeo URL" required>
+                </div>
+                
+                <div class="download-option">
+                    <div class="radio-group">
+                        <label>
+                            <input type="radio" name="download_option" value="direct" checked> Download Video
+                        </label>
+                        <label>
+                            <input type="radio" name="download_option" value="audio"> Download Audio Only
+                        </label>
+                        <label>
+                            <input type="radio" name="download_option" value="queue"> Add Video to Queue
+                        </label>
+                        <label>
+                            <input type="radio" name="download_option" value="audio_queue"> Add Audio to Queue
+                        </label>
+                    </div>
+                </div>
+                
+                <button type="submit">Download</button>
+            </form>
+            
+            {% if error %}
+            <div class="error">
+                <p>Error: {{ error }}</p>
+            </div>
+            {% endif %}
+            
+            {% if queue_message %}
+            <div class="info">
+                <p>{{ queue_message }}</p>
+            </div>
+            {% endif %}
+            
+            {% if filename %}
+            <div class="success">
+                {% if is_storyboard %}
+                <p>Storyboard downloaded successfully!</p>
+                <p><a href="{{ download_path }}">Click here to download the storyboard</a></p>
+                <div class="note">
+                    <p>Note: This content is a storyboard (collection of thumbnails) rather than a video. It is provided in MHTML format which can be opened in most modern browsers.</p>
+                </div>
+                {% elif is_image %}
+                <p>Image downloaded successfully!</p>
+                <p><a href="{{ download_path }}">Click here to download the image</a></p>
+                <img src="{{ download_path }}" alt="Downloaded image" class="image-preview">
+                {% elif is_audio %}
+                <p>Audio downloaded successfully!</p>
+                <p><a href="{{ download_path }}">Click here to download the audio file</a></p>
+                <div class="note">
+                    <p>Audio has been extracted from the video and saved as an MP3 file.</p>
+                </div>
+                {% else %}
+                <p>Video downloaded successfully!</p>
+                <p><a href="{{ download_path }}">Click here to download the video</a></p>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+        
+        <div id="search-tab" class="tab-content">
+            <h2>YouTube Search</h2>
+            <div class="form-group">
+                <label for="search-query">Search YouTube:</label>
+                <input type="text" id="search-query" placeholder="Enter search terms (e.g., 'funny cats', 'tutorial python')" required>
+            </div>
+            <button onclick="searchYouTube()">Search</button>
+            
+            <div id="search-loading" class="loading" style="display: none;">
+                Searching YouTube...
+            </div>
+            
+            <div id="search-results"></div>
+        </div>
+        
+        <div id="queue-tab" class="tab-content">
+            <h2>Download Queue</h2>
+            
+            <div class="queue-controls">
+                <div>
+                    <span id="queue-status" class="queue-status {% if queue_processing %}status-processing{% else %}status-idle{% endif %}">
+                        Status: <span id="status-text">{% if queue_processing %}Processing{% else %}Idle{% endif %}</span>
+                    </span>
+                    <div id="current-download-info" style="margin-top: 10px;">
+                        {% if current_download %}
+                        <div class="info">
+                            <strong>Currently downloading:</strong><br>
+                            <span id="current-download-url">{{ current_download }}</span>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                <div>
+                    <button class="btn btn-primary" onclick="processQueue()" {% if queue_processing %}disabled{% endif %} id="process-btn">
+                        Process Queue
+                    </button>
+                    <button class="btn btn-danger" onclick="clearQueue()">
+                        Clear Queue
+                    </button>
+                </div>
+            </div>
+            
+            <h3>Queued URLs (<span id="queue-count">{{ queue_count|default(0) }}</span>)</h3>
+            
+            <div id="progress-section" style="margin: 15px 0;">
+                <!-- Progress information will be displayed here -->
+            </div>
+            
+            {% if queue_urls and queue_urls|length > 0 %}
+            <div class="queue-list" id="queue-list">
+                {% for url in queue_urls %}
+                <div class="queue-item">
+                    <span>{{ url }}</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div id="empty-queue-message">
+                <p>Queue is empty. Add URLs from the Download tab.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    
+    <script>
+        function showTab(tabId) {
+            // Hide all tabs
+            document.querySelectorAll('.tab-content').forEach(function(tab) {
+                tab.classList.remove('active');
+            });
+            document.querySelectorAll('.tab').forEach(function(tab) {
+                tab.classList.remove('active');
+            });
+            
+            // Show selected tab
+            document.getElementById(tabId).classList.add('active');
+            // Highlight tab button
+            document.querySelector('.tab[onclick="showTab(\'' + tabId + '\')"]').classList.add('active');
+        }
+        
+        function processQueue() {
+            fetch('/queue/process', {
+                method: 'POST',
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert('Queue processing started');
+                    location.reload();
+                } else {
+                    alert('Error: ' + data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Error starting queue processing');
+            });
+        }
+        
+        function clearQueue() {
+            if (confirm('Are you sure you want to clear the queue?')) {
+                fetch('/queue/clear', {
+                    method: 'POST',
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.success) {
+                        alert('Queue cleared');
+                        location.reload();
+                    } else {
+                        alert('Error: ' + data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    alert('Error clearing queue');
+                });
+            }
+        }
+        
+        // Auto-refresh queue status if queue is processing
+        {% if queue_processing %}
+        setTimeout(function() {
+            location.reload();
+        }, 5000); // Refresh every 5 seconds
+        {% endif %}
+        
+        function searchYouTube() {
+            const query = document.getElementById('search-query').value.trim();
+            if (!query) {
+                alert('Please enter a search query');
+                return;
+            }
+            
+            // Show loading
+            document.getElementById('search-loading').style.display = 'block';
+            document.getElementById('search-results').innerHTML = '';
+            
+            // Create FormData object
+            const formData = new FormData();
+            formData.append('query', query);
+            
+            // Make search request
+            fetch('/search', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('search-loading').style.display = 'none';
+                
+                if (data.success) {
+                    displaySearchResult(data.result);
+                } else {
+                    document.getElementById('search-results').innerHTML = 
+                        '<div class="error">Error: ' + data.message + '</div>';
+                }
+            })
+            .catch(error => {
+                document.getElementById('search-loading').style.display = 'none';
+                console.error('Error:', error);
+                document.getElementById('search-results').innerHTML = 
+                    '<div class="error">Error performing search</div>';
+            });
+        }
+        
+        function displaySearchResult(result) {
+            const duration = result.duration ? formatDuration(result.duration) : 'Unknown';
+            const viewCount = result.view_count ? formatNumber(result.view_count) : 'Unknown';
+            
+            const resultHtml = `
+                <div class="search-result">
+                    <img src="${result.thumbnail || ''}" alt="Video thumbnail" onerror="this.style.display='none'">
+                    <div class="search-result-info">
+                        <div class="search-result-title">${result.title || 'Unknown Title'}</div>
+                        <div class="search-result-meta">
+                            By: ${result.uploader || 'Unknown'} | Duration: ${duration} | Views: ${viewCount}
+                        </div>
+                        <div class="search-result-actions">
+                            <button class="btn btn-small" onclick="downloadFromSearch('${result.url}', 'video')">Download Video</button>
+                            <button class="btn btn-small" onclick="downloadFromSearch('${result.url}', 'audio')">Download Audio</button>
+                            <button class="btn btn-small btn-primary" onclick="addToQueueFromSearch('${result.url}', 'video')">Add to Queue</button>
+                            <button class="btn btn-small btn-primary" onclick="addToQueueFromSearch('${result.url}', 'audio')">Add Audio to Queue</button>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            document.getElementById('search-results').innerHTML = resultHtml;
+        }
+        
+        function formatDuration(seconds) {
+            if (!seconds) return 'Unknown';
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const secs = seconds % 60;
+            
+            if (hours > 0) {
+                return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            } else {
+                return `${minutes}:${secs.toString().padStart(2, '0')}`;
+            }
+        }
+        
+        function formatNumber(num) {
+            if (!num) return 'Unknown';
+            if (num >= 1000000) {
+                return (num / 1000000).toFixed(1) + 'M';
+            } else if (num >= 1000) {
+                return (num / 1000).toFixed(1) + 'K';
+            }
+            return num.toString();
+        }
+        
+        function downloadFromSearch(url, type) {
+            // Create a form and submit it
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = '/';
+            
+            const urlInput = document.createElement('input');
+            urlInput.type = 'hidden';
+            urlInput.name = 'url';
+            urlInput.value = url;
+            
+            const optionInput = document.createElement('input');
+            optionInput.type = 'hidden';
+            optionInput.name = 'download_option';
+            optionInput.value = type === 'audio' ? 'audio' : 'direct';
+            
+            form.appendChild(urlInput);
+            form.appendChild(optionInput);
+            document.body.appendChild(form);
+            form.submit();
+        }
+        
+        function addToQueueFromSearch(url, type) {
+            // Create a form and submit it
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = '/';
+            
+            const urlInput = document.createElement('input');
+            urlInput.type = 'hidden';
+            urlInput.name = 'url';
+            urlInput.value = url;
+            
+            const optionInput = document.createElement('input');
+            optionInput.type = 'hidden';
+            optionInput.name = 'download_option';
+            optionInput.value = type === 'audio' ? 'audio_queue' : 'queue';
+            
+            form.appendChild(urlInput);
+            form.appendChild(optionInput);
+            document.body.appendChild(form);
+            form.submit();
+        }
+        
+        // Allow Enter key to trigger search
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('search-query').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    searchYouTube();
+                }
+            });
+        });
+        
+        // Queue status update functions
+        function updateQueueStatus() {
+            fetch('/queue/status')
+                .then(response => response.json())
+                .then(data => {
+                    // Update status indicator
+                    const statusElement = document.getElementById('queue-status');
+                    const statusText = document.getElementById('status-text');
+                    const processBtn = document.getElementById('process-btn');
+                    
+                    if (data.processing) {
+                        statusElement.className = 'queue-status status-processing';
+                        statusText.textContent = 'Processing';
+                        processBtn.disabled = true;
+                    } else {
+                        statusElement.className = 'queue-status status-idle';
+                        statusText.textContent = 'Idle';
+                        processBtn.disabled = false;
+                    }
+                    
+                    // Update queue count
+                    document.getElementById('queue-count').textContent = data.queue_count;
+                    
+                    // Update current download info
+                    const currentDownloadInfo = document.getElementById('current-download-info');
+                    if (data.current_download) {
+                        currentDownloadInfo.innerHTML = `
+                            <div class="info">
+                                <strong>Currently downloading:</strong><br>
+                                <span style="word-break: break-all;">${data.current_download}</span>
+                            </div>
+                        `;
+                    } else {
+                        currentDownloadInfo.innerHTML = '';
+                    }
+                    
+                    // Update progress section
+                    updateProgressDisplay(data.progress);
+                    
+                    // If processing, schedule next update
+                    if (data.processing) {
+                        setTimeout(updateQueueStatus, 3000); // Update every 3 seconds
+                    }
+                })
+                .catch(error => {
+                    console.error('Error fetching queue status:', error);
+                    // Retry in 5 seconds if there's an error
+                    setTimeout(updateQueueStatus, 5000);
+                });
+        }
+        
+        function updateProgressDisplay(progress) {
+            const progressSection = document.getElementById('progress-section');
+            
+            if (!progress || Object.keys(progress).length === 0) {
+                progressSection.innerHTML = '';
+                return;
+            }
+            
+            let progressHtml = '<div style="background-color: #f8f9fa; padding: 15px; border-radius: 8px;">';
+            progressHtml += '<h4 style="margin-top: 0;">Download Progress</h4>';
+            
+            const completed = [];
+            const downloading = [];
+            const failed = [];
+            
+            for (const [url, info] of Object.entries(progress)) {
+                if (info.status === 'completed') {
+                    completed.push(url);
+                } else if (info.status === 'downloading') {
+                    downloading.push({url, info});
+                } else if (info.status === 'failed') {
+                    failed.push({url, info});
+                }
+            }
+            
+            // Show currently downloading
+            if (downloading.length > 0) {
+                progressHtml += '<div style="margin-bottom: 10px;"><strong>⏳ Currently downloading:</strong></div>';
+                downloading.forEach(item => {
+                    const shortUrl = item.url.substring(item.url.lastIndexOf('/') + 1);
+                    progressHtml += `<div style="margin-left: 20px; color: #2196F3;">📥 ${shortUrl}</div>`;
+                });
+            }
+            
+            // Show completed count
+            if (completed.length > 0) {
+                progressHtml += `<div style="margin: 10px 0;"><strong>✅ Completed: ${completed.length} video(s)</strong></div>`;
+            }
+            
+            // Show failed count
+            if (failed.length > 0) {
+                progressHtml += `<div style="margin: 10px 0;"><strong>❌ Failed: ${failed.length} video(s)</strong></div>`;
+                failed.forEach(item => {
+                    const shortUrl = item.url.substring(item.url.lastIndexOf('/') + 1);
+                    progressHtml += `<div style="margin-left: 20px; color: #f44336; font-size: 0.9em;">⚠️ ${shortUrl}</div>`;
+                });
+            }
+            
+            progressHtml += '</div>';
+            progressSection.innerHTML = progressHtml;
+        }
+        
+        // Start status updates when on queue tab and processing
+        function checkAndStartStatusUpdates() {
+            const queueTab = document.getElementById('queue-tab');
+            if (queueTab && queueTab.classList.contains('active')) {
+                updateQueueStatus();
+            }
+        }
+        
+        // Override the showTab function to start status updates when switching to queue tab
+        const originalShowTab = showTab;
+        showTab = function(tabId) {
+            originalShowTab(tabId);
+            if (tabId === 'queue-tab') {
+                setTimeout(checkAndStartStatusUpdates, 100);
+            }
+        };
+        
+        // Start status updates on page load if we're on the queue tab
+        document.addEventListener('DOMContentLoaded', function() {
+            setTimeout(checkAndStartStatusUpdates, 500);
+        });
+    </script>
+</body>
+</html>
