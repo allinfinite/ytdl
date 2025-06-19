@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y \
 
 # Install Python dependencies directly
 RUN pip install --upgrade pip && \
-    pip install Flask yt-dlp Flask-CORS Werkzeug
+    pip install Flask yt-dlp Flask-CORS Werkzeug gunicorn
 
 # Copy application files
 COPY . .
@@ -26,5 +26,5 @@ EXPOSE 5001
 # Set environment variables
 ENV PYTHONUNBUFFERED=1
 
-# Run the application
-CMD ["python", "app.py"] 
+# Run the application with Gunicorn
+CMD ["gunicorn", "--bind", "0.0.0.0:5001", "--workers", "2", "--timeout", "120", "app:app"] 

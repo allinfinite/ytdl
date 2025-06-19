@@ -364,6 +364,11 @@ def search():
     else:
         return jsonify({"success": False, "message": "No results found or search failed"}), 404
 
+@app.route("/health")
+def health_check():
+    """Health check endpoint for Coolify and load balancers"""
+    return jsonify({"status": "healthy", "service": "ytdl", "port": 5001}), 200
+
 # Run Flask app
 if __name__ == "__main__":
     app.run(host='0.0.0.0', port=5001)
