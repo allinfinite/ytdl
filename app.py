@@ -366,6 +366,89 @@ def search():
     else:
         return jsonify({"success": False, "message": "No results found or search failed"}), 404
 
+@app.route("/downloads")
+def list_downloads():
+    """List all downloaded files"""
+    try:
+        files = []
+        if os.path.exists(DOWNLOAD_DIR):
+            for filename in os.listdir(DOWNLOAD_DIR):
+                if filename.startswith('.'):  # Skip hidden files
+                    continue
+                    
+                file_path = os.path.join(DOWNLOAD_DIR, filename)
+                if os.path.isfile(file_path):
+                    # Get file info
+                    stat = os.stat(file_path)
+                    file_info = {
+                        'name': filename,
+                        'size': stat.st_size,
+                        'size_formatted': format_file_size(stat.st_size),
+                        'modified': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(stat.st_mtime)),
+                        'type': get_file_type(filename)
+                    }
+                    files.append(file_info)
+        
+        # Sort files by modification time (newest first)
+        files.sort(key=lambda x: x['name'], reverse=True)
+        
+        return jsonify({'files': files})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route("/downloads/delete/<filename>", methods=["POST"])
+def delete_download(filename):
+    """Delete a specific downloaded file"""
+    try:
+        file_path = os.path.join(DOWNLOAD_DIR, filename)
+        if os.path.exists(file_path) and os.path.isfile(file_path):
+            os.remove(file_path)
+            return jsonify({'success': True, 'message': f'File {filename} deleted successfully'})
+        else:
+            return jsonify({'success': False, 'message': 'File not found'}), 404
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+@app.route("/downloads/clear", methods=["POST"])
+def clear_downloads():
+    """Delete all downloaded files"""
+    try:
+        deleted_count = 0
+        if os.path.exists(DOWNLOAD_DIR):
+            for filename in os.listdir(DOWNLOAD_DIR):
+                if filename.startswith('.'):  # Skip hidden files
+                    continue
+                file_path = os.path.join(DOWNLOAD_DIR, filename)
+                if os.path.isfile(file_path):
+                    os.remove(file_path)
+                    deleted_count += 1
+        return jsonify({'success': True, 'message': f'Deleted {deleted_count} files'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+def format_file_size(size_bytes):
+    """Format file size in human readable format"""
+    if size_bytes == 0:
+        return "0 B"
+    size_names = ["B", "KB", "MB", "GB"]
+    import math
+    i = int(math.floor(math.log(size_bytes, 1024)))
+    p = math.pow(1024, i)
+    s = round(size_bytes / p, 2)
+    return f"{s} {size_names[i]}"
+
+def get_file_type(filename):
+    """Get file type based on extension"""
+    ext = filename.lower().split('.')[-1] if '.' in filename else ''
+    if ext in ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm']:
+        return 'video'
+    elif ext in ['mp3', 'm4a', 'wav', 'flac', 'aac', 'ogg']:
+        return 'audio'
+    elif ext in ['jpg', 'jpeg', 'png', 'gif', 'webp']:
+        return 'image'
+    else:
+        return 'other'
+
 @app.route("/health")
 def health_check():
     """Health check endpoint for Coolify and load balancers"""
