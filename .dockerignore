@@ -1,0 +1,17 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.git
+.gitignore
+README.md
+.DS_Store
+.env
+.vscode/
+*.log
+static/downloads/*.mp4
+static/downloads/*.mp3
+static/downloads/*.part
+static/downloads/*.ytdl 

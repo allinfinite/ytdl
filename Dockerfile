@@ -1,0 +1,30 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    ffmpeg \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies directly
+RUN pip install --upgrade pip && \
+    pip install Flask yt-dlp Flask-CORS Werkzeug
+
+# Copy application files
+COPY . .
+
+# Create necessary directories and files
+RUN mkdir -p static/downloads && \
+    touch download_queue.txt processed_downloads.txt && \
+    chmod +x *.sh
+
+# Expose port
+EXPOSE 5001
+
+# Set environment variables
+ENV PYTHONUNBUFFERED=1
+
+# Run the application
+CMD ["python", "app.py"] 

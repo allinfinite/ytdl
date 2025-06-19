@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  ytdl:
+    build: .
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./static/downloads:/app/static/downloads
+      - ./download_queue.txt:/app/download_queue.txt
+      - ./processed_downloads.txt:/app/processed_downloads.txt
+    environment:
+      - FLASK_ENV=production
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    container_name: ytdl-app 
