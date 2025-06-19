@@ -79,7 +79,7 @@ def process_queue_background():
             is_playlist = "playlist" in actual_url or "list=" in actual_url
             
             # Build command based on URL type and format
-            cmd = ["yt-dlp"]
+            cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
             
             if is_audio:
                 # Audio-only options
@@ -171,7 +171,7 @@ def download_video(url, audio_only=False):
     base_output = f"download_{url_hash}"
     
     # Build command with options based on whether audio_only is specified
-    cmd = ["yt-dlp"]
+    cmd = ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"]
     
     if audio_only:
         # Audio-only options
@@ -212,6 +212,8 @@ def search_youtube(query):
         # Use yt-dlp to search YouTube and get the first result
         cmd = [
             "yt-dlp",
+            "--cookies", "cookies.txt",
+            "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             "--dump-json",
             "--no-download",
             "--playlist-end", "1",  # Only get the first result
