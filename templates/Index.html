@@ -186,6 +186,48 @@
             color: #666;
             font-style: italic;
         }
+        .file-list {
+            margin-top: 20px;
+        }
+        .file-item {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 10px 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .file-info {
+            flex: 1;
+        }
+        .file-name {
+            font-weight: bold;
+            margin-bottom: 5px;
+            word-break: break-all;
+        }
+        .file-meta {
+            color: #666;
+            font-size: 0.9em;
+        }
+        .file-actions {
+            display: flex;
+            gap: 10px;
+        }
+        .file-type-icon {
+            margin-right: 8px;
+        }
+        .downloads-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+        .downloads-stats {
+            color: #666;
+            font-size: 0.9em;
+        }
     </style>
 </head>
 <body>
@@ -196,6 +238,7 @@
             <button class="tab active" onclick="showTab('direct-tab')">Direct Download</button>
             <button class="tab" onclick="showTab('search-tab')">YouTube Search</button>
             <button class="tab" onclick="showTab('queue-tab')">Download Queue</button>
+            <button class="tab" onclick="showTab('downloads-tab')">Downloads</button>
         </div>
         
         <div id="direct-tab" class="tab-content active">
@@ -203,7 +246,7 @@
             <form method="post" action="/">
                 <div class="form-group">
                     <label for="url">Video or Playlist URL:</label>
-                    <input type="text" name="url" id="url" placeholder="Enter YouTube or Vimeo URL" required>
+                    <input type="text" name="url" id="url" placeholder="YouTube, Instagram, Facebook, TikTok, Twitter/X, Vimeo..." required>
                 </div>
                 
                 <div class="download-option">
@@ -325,6 +368,28 @@
                 <p>Queue is empty. Add URLs from the Download tab.</p>
             </div>
             {% endif %}
+        </div>
+        
+        <div id="downloads-tab" class="tab-content">
+            <div class="downloads-header">
+                <h2>Downloaded Files</h2>
+                <div>
+                    <button class="btn btn-primary" onclick="refreshDownloads()">Refresh</button>
+                    <button class="btn btn-danger" onclick="clearAllDownloads()">Clear All</button>
+                </div>
+            </div>
+            
+            <div class="downloads-stats" id="downloads-stats">
+                Loading files...
+            </div>
+            
+            <div id="downloads-loading" class="loading" style="display: none;">
+                Loading downloads...
+            </div>
+            
+            <div class="file-list" id="file-list">
+                <!-- Files will be loaded here dynamically -->
+            </div>
         </div>
     </div>
     
@@ -648,6 +713,8 @@
             originalShowTab(tabId);
             if (tabId === 'queue-tab') {
                 setTimeout(checkAndStartStatusUpdates, 100);
+            } else if (tabId === 'downloads-tab') {
+                setTimeout(refreshDownloads, 100);
             }
         };
         
@@ -655,6 +722,140 @@
         document.addEventListener('DOMContentLoaded', function() {
             setTimeout(checkAndStartStatusUpdates, 500);
         });
+        
+        // Downloads tab functions
+        function refreshDownloads() {
+            const loadingElement = document.getElementById('downloads-loading');
+            const fileListElement = document.getElementById('file-list');
+            const statsElement = document.getElementById('downloads-stats');
+            
+            loadingElement.style.display = 'block';
+            fileListElement.innerHTML = '';
+            
+            fetch('/downloads')
+                .then(response => response.json())
+                .then(data => {
+                    loadingElement.style.display = 'none';
+                    
+                    if (data.error) {
+                        fileListElement.innerHTML = `<div class="error">Error: ${data.error}</div>`;
+                        return;
+                    }
+                    
+                    const files = data.files || [];
+                    
+                    // Update stats
+                    const totalSize = files.reduce((sum, file) => sum + file.size, 0);
+                    const totalSizeFormatted = formatBytes(totalSize);
+                    statsElement.innerHTML = `${files.length} file(s) - Total size: ${totalSizeFormatted}`;
+                    
+                    if (files.length === 0) {
+                        fileListElement.innerHTML = '<div class="info">No downloaded files found.</div>';
+                        return;
+                    }
+                    
+                    // Display files
+                    let fileListHtml = '';
+                    files.forEach(file => {
+                        const icon = getFileIcon(file.type);
+                        fileListHtml += `
+                            <div class="file-item">
+                                <div class="file-info">
+                                    <div class="file-name">
+                                        <span class="file-type-icon">${icon}</span>
+                                        ${escapeHtml(file.name)}
+                                    </div>
+                                    <div class="file-meta">
+                                        ${file.size_formatted} • Modified: ${file.modified}
+                                    </div>
+                                </div>
+                                <div class="file-actions">
+                                    <a href="/download/${encodeURIComponent(file.name)}" class="btn btn-primary btn-small">Download</a>
+                                    <button class="btn btn-danger btn-small" onclick="deleteFile('${escapeHtml(file.name)}')">Delete</button>
+                                </div>
+                            </div>
+                        `;
+                    });
+                    
+                    fileListElement.innerHTML = fileListHtml;
+                })
+                .catch(error => {
+                    loadingElement.style.display = 'none';
+                    fileListElement.innerHTML = `<div class="error">Error loading files: ${error.message}</div>`;
+                    console.error('Error fetching downloads:', error);
+                });
+        }
+        
+        function deleteFile(filename) {
+            if (!confirm(`Are you sure you want to delete "${filename}"?`)) {
+                return;
+            }
+            
+            fetch(`/downloads/delete/${encodeURIComponent(filename)}`, {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert(data.message);
+                    refreshDownloads(); // Refresh the list
+                } else {
+                    alert(`Error: ${data.message}`);
+                }
+            })
+            .catch(error => {
+                alert(`Error deleting file: ${error.message}`);
+                console.error('Error deleting file:', error);
+            });
+        }
+        
+        function clearAllDownloads() {
+            if (!confirm('Are you sure you want to delete ALL downloaded files? This cannot be undone.')) {
+                return;
+            }
+            
+            fetch('/downloads/clear', {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    alert(data.message);
+                    refreshDownloads(); // Refresh the list
+                } else {
+                    alert(`Error: ${data.message}`);
+                }
+            })
+            .catch(error => {
+                alert(`Error clearing downloads: ${error.message}`);
+                console.error('Error clearing downloads:', error);
+            });
+        }
+        
+        function getFileIcon(type) {
+            switch (type) {
+                case 'video': return '🎬';
+                case 'audio': return '🎵';
+                case 'image': return '🖼️';
+                default: return '📄';
+            }
+        }
+        
+        function formatBytes(bytes) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+        
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // Downloads functionality integrated with existing showTab override above
     </script>
 </body>
 </html>

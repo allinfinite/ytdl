@@ -78,48 +78,11 @@ def process_queue_background():
             # Determine if it's a playlist
             is_playlist = "playlist" in actual_url or "list=" in actual_url
             
-            # Build command based on URL type and format
-            cmd = ["yt-dlp"]
-            
-            if is_audio:
-                # Audio-only options
-                cmd.extend([
-                    "--extract-audio",
-                    "--audio-format", "mp3",
-                    "--audio-quality", "0",  # Best quality
-                ])
-                
-                if is_playlist:
-                    cmd.extend([
-                        "-i",
-                        "--yes-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(playlist)s/%(playlist_index)s - %(title)s.%(ext)s",
-                    ])
-                else:
-                    cmd.extend([
-                        "--no-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(title)s.%(ext)s",
-                    ])
-            else:
-                # Normal video options
-                if is_playlist:
-                    cmd.extend([
-                        "-i",
-                        "--yes-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(playlist)s/%(playlist_index)s - %(title)s.%(ext)s",
-                    ])
-                else:
-                    cmd.extend([
-                        "--no-playlist",
-                        "-o", f"{DOWNLOAD_DIR}/%(title)s.%(ext)s",
-                    ])
-            
-            # Add the URL
-            cmd.append(actual_url)
-            
-            # Run the command
+            # Try fallback download strategies for problematic videos
             print(f"Processing: {actual_url}")
-            process = subprocess.run(cmd, capture_output=True, text=True)
+            
+            # Use fallback strategy instead of single attempt
+            process = download_with_fallback(actual_url, DOWNLOAD_DIR, is_audio, is_playlist)
             
             # Update progress and remove from queue
             if process.returncode == 0:
@@ -161,48 +124,48 @@ def remove_first_url_from_queue():
 
 # Function to download a video directly (for backward compatibility)
 def download_video(url, audio_only=False):
-    """Download a single video directly"""
+    """Download a single video directly using fallback strategies"""
     # Clean the URL
     url = url.strip()
     
-    # Get base filename from URL for tracking
-    import hashlib
-    url_hash = hashlib.md5(url.encode()).hexdigest()[:8]
-    base_output = f"download_{url_hash}"
+    print(f"Direct download: {url}")
     
-    # Build command with options based on whether audio_only is specified
-    cmd = ["yt-dlp"]
+    # Get list of files before download
+    files_before = set()
+    if os.path.exists(DOWNLOAD_DIR):
+        files_before = set(os.listdir(DOWNLOAD_DIR))
     
-    if audio_only:
-        # Audio-only options
-        cmd.extend([
-            "--extract-audio",
-            "--audio-format", "mp3",
-            "--audio-quality", "0",  # Best quality
-            "--no-playlist",
-            "-o", os.path.join(DOWNLOAD_DIR, f"{base_output}.%(ext)s"),
-        ])
-    else:
-        # Normal video options
-        cmd.extend([
-            "--no-playlist",
-            "-o", os.path.join(DOWNLOAD_DIR, f"{base_output}.%(ext)s"),
-        ])
-    
-    # Add the URL
-    cmd.append(url)
-    
-    print(f"Running command: {' '.join(cmd)}")
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    # Use the fallback strategy for direct downloads too
+    result = download_with_fallback(url, DOWNLOAD_DIR, audio_only, is_playlist=False)
     
     if result.returncode != 0:
         print("Error output:", result.stderr)
         raise Exception(f"Download failed: {result.stderr}")
     
-    # Find the downloaded file
-    for file in os.listdir(DOWNLOAD_DIR):
-        if file.startswith(base_output):
-            return os.path.join(DOWNLOAD_DIR, file)
+    # Find the newly downloaded file by comparing before/after
+    files_after = set(os.listdir(DOWNLOAD_DIR))
+    new_files = files_after - files_before
+    
+    # Filter out temporary files
+    new_files = [f for f in new_files if not f.startswith('.') and not f.endswith('.part') and not f.endswith('.ytdl')]
+    
+    if new_files:
+        # Return the newest file if multiple were downloaded
+        if len(new_files) == 1:
+            return os.path.join(DOWNLOAD_DIR, new_files[0])
+        else:
+            # Get the most recently modified file
+            newest = max(new_files, key=lambda f: os.path.getmtime(os.path.join(DOWNLOAD_DIR, f)))
+            return os.path.join(DOWNLOAD_DIR, newest)
+    
+    # Fallback: find the most recently modified file
+    all_files = [f for f in os.listdir(DOWNLOAD_DIR) 
+                 if not f.startswith('.') and os.path.isfile(os.path.join(DOWNLOAD_DIR, f))
+                 and not f.endswith('.part') and not f.endswith('.ytdl')]
+    
+    if all_files:
+        newest = max(all_files, key=lambda f: os.path.getmtime(os.path.join(DOWNLOAD_DIR, f)))
+        return os.path.join(DOWNLOAD_DIR, newest)
     
     raise Exception("Download completed but couldn't find the file")
 
@@ -212,6 +175,8 @@ def search_youtube(query):
         # Use yt-dlp to search YouTube and get the first result
         cmd = [
             "yt-dlp",
+            "--cookies", "cookies.txt",
+            "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             "--dump-json",
             "--no-download",
             "--playlist-end", "1",  # Only get the first result
@@ -251,7 +216,7 @@ def index():
                 # Add to queue
                 add_to_queue(url)
                 queue_urls = get_queue()
-                return render_template("index.html", 
+                return render_template("Index.html", 
                                       queue_message=f"Added to queue: {url}",
                                       queue_urls=queue_urls,
                                       queue_count=len(queue_urls))
@@ -261,17 +226,17 @@ def index():
                     filename = download_video(url, audio_only=True)
                     is_audio = filename.endswith('.mp3') or filename.endswith('.m4a') or filename.endswith('.opus')
                     
-                    return render_template("index.html", 
+                    return render_template("Index.html", 
                                         filename=os.path.basename(filename),
                                         is_audio=is_audio,
                                         download_path=f"/download/{os.path.basename(filename)}")
                 except Exception as e:
-                    return render_template("index.html", error=str(e))
+                    return render_template("Index.html", error=str(e))
             elif download_option == "audio_queue":
                 # Add to queue as audio-only
                 add_to_queue(f"{url}|audio")
                 queue_urls = get_queue()
-                return render_template("index.html", 
+                return render_template("Index.html", 
                                       queue_message=f"Added to queue (audio only): {url}",
                                       queue_urls=queue_urls,
                                       queue_count=len(queue_urls))
@@ -283,27 +248,41 @@ def index():
                     is_image = any(filename.endswith(ext) for ext in ['.jpg', '.jpeg', '.png', '.webp'])
                     is_storyboard = filename.endswith('.mhtml')
                     
-                    return render_template("index.html", 
+                    return render_template("Index.html", 
                                         filename=os.path.basename(filename),
                                         is_image=is_image,
                                         is_storyboard=is_storyboard,
                                         download_path=f"/download/{os.path.basename(filename)}")
                 except Exception as e:
-                    return render_template("index.html", error=str(e))
+                    return render_template("Index.html", error=str(e))
     
     # Get the current queue for display
     queue_urls = get_queue()
     
-    return render_template("index.html", 
+    return render_template("Index.html", 
                           queue_urls=queue_urls,
                           queue_count=len(queue_urls),
                           queue_processing=queue_processing,
                           current_download=current_download)
 
-# Route to download file
-@app.route("/download/<filename>")
+# Route to download file - use path converter to handle special characters
+@app.route("/download/<path:filename>")
 def download_file(filename):
+    # Decode URL-encoded filename
+    from urllib.parse import unquote
+    filename = unquote(filename)
     path = os.path.join(DOWNLOAD_DIR, filename)
+    
+    if not os.path.exists(path):
+        # Try to find a file that starts with this name (for truncated names)
+        for file in os.listdir(DOWNLOAD_DIR):
+            if file.startswith(filename.rstrip()) or filename.rstrip() in file:
+                path = os.path.join(DOWNLOAD_DIR, file)
+                break
+    
+    if not os.path.exists(path):
+        return f"File not found: {filename}", 404
+    
     return send_file(path, as_attachment=True)
 
 # Queue management routes
@@ -363,6 +342,300 @@ def search():
         return jsonify({"success": True, "result": result})
     else:
         return jsonify({"success": False, "message": "No results found or search failed"}), 404
+
+@app.route("/downloads")
+def list_downloads():
+    """List all downloaded files"""
+    try:
+        files = []
+        if os.path.exists(DOWNLOAD_DIR):
+            for filename in os.listdir(DOWNLOAD_DIR):
+                if filename.startswith('.'):  # Skip hidden files
+                    continue
+                    
+                file_path = os.path.join(DOWNLOAD_DIR, filename)
+                if os.path.isfile(file_path):
+                    # Get file info
+                    stat = os.stat(file_path)
+                    file_info = {
+                        'name': filename,
+                        'size': stat.st_size,
+                        'size_formatted': format_file_size(stat.st_size),
+                        'modified': time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(stat.st_mtime)),
+                        'type': get_file_type(filename)
+                    }
+                    files.append(file_info)
+        
+        # Sort files by modification time (newest first)
+        files.sort(key=lambda x: x['name'], reverse=True)
+        
+        return jsonify({'files': files})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route("/downloads/delete/<filename>", methods=["POST"])
+def delete_download(filename):
+    """Delete a specific downloaded file"""
+    try:
+        file_path = os.path.join(DOWNLOAD_DIR, filename)
+        if os.path.exists(file_path) and os.path.isfile(file_path):
+            os.remove(file_path)
+            return jsonify({'success': True, 'message': f'File {filename} deleted successfully'})
+        else:
+            return jsonify({'success': False, 'message': 'File not found'}), 404
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+@app.route("/downloads/clear", methods=["POST"])
+def clear_downloads():
+    """Delete all downloaded files"""
+    try:
+        deleted_count = 0
+        if os.path.exists(DOWNLOAD_DIR):
+            for filename in os.listdir(DOWNLOAD_DIR):
+                if filename.startswith('.'):  # Skip hidden files
+                    continue
+                file_path = os.path.join(DOWNLOAD_DIR, filename)
+                if os.path.isfile(file_path):
+                    os.remove(file_path)
+                    deleted_count += 1
+        return jsonify({'success': True, 'message': f'Deleted {deleted_count} files'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+def format_file_size(size_bytes):
+    """Format file size in human readable format"""
+    if size_bytes == 0:
+        return "0 B"
+    size_names = ["B", "KB", "MB", "GB"]
+    import math
+    i = int(math.floor(math.log(size_bytes, 1024)))
+    p = math.pow(1024, i)
+    s = round(size_bytes / p, 2)
+    return f"{s} {size_names[i]}"
+
+def get_file_type(filename):
+    """Get file type based on extension"""
+    ext = filename.lower().split('.')[-1] if '.' in filename else ''
+    if ext in ['mp4', 'avi', 'mkv', 'mov', 'wmv', 'flv', 'webm']:
+        return 'video'
+    elif ext in ['mp3', 'm4a', 'wav', 'flac', 'aac', 'ogg']:
+        return 'audio'
+    elif ext in ['jpg', 'jpeg', 'png', 'gif', 'webp']:
+        return 'image'
+    else:
+        return 'other'
+
+def get_platform_from_url(url):
+    """Detect the platform from URL"""
+    url_lower = url.lower()
+    if 'instagram.com' in url_lower or 'instagr.am' in url_lower:
+        return 'instagram'
+    elif 'facebook.com' in url_lower or 'fb.watch' in url_lower or 'fb.com' in url_lower:
+        return 'facebook'
+    elif 'youtube.com' in url_lower or 'youtu.be' in url_lower:
+        return 'youtube'
+    elif 'tiktok.com' in url_lower:
+        return 'tiktok'
+    elif 'twitter.com' in url_lower or 'x.com' in url_lower:
+        return 'twitter'
+    return 'generic'
+
+def download_with_fallback(url, download_dir, is_audio=False, is_playlist=False):
+    """Download with multiple fallback strategies for problematic videos"""
+    print(f"🚀 Starting fallback download for: {url}")
+    print(f"   Options: audio={is_audio}, playlist={is_playlist}")
+    
+    platform = get_platform_from_url(url)
+    print(f"   Detected platform: {platform}")
+    
+    # Platform-specific strategies
+    instagram_strategies = [
+        {
+            "name": "Instagram with cookies and mobile UA",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies-ig.txt", 
+                        "--user-agent", "Instagram 219.0.0.12.117 Android"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--extractor-retries", "5", "--fragment-retries", "5",
+                "--add-header", "Accept-Language:en-US,en;q=0.9",
+            ]
+        },
+        {
+            "name": "Instagram mobile web",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies-ig.txt",
+                        "--user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--extractor-retries", "5",
+                "--add-header", "Accept:text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            ]
+        },
+        {
+            "name": "Instagram desktop fallback",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies-ig.txt",
+                        "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--extractor-retries", "5", "--sleep-interval", "2",
+            ]
+        },
+    ]
+    
+    facebook_strategies = [
+        {
+            "name": "Facebook with cookies",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies.txt",
+                        "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--extractor-retries", "5", "--fragment-retries", "5",
+                "--add-header", "Accept-Language:en-US,en;q=0.9",
+            ]
+        },
+        {
+            "name": "Facebook mobile",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies.txt",
+                        "--user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--extractor-retries", "5",
+            ]
+        },
+        {
+            "name": "Facebook without cookies",
+            "base_cmd": ["yt-dlp",
+                        "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--extractor-retries", "5", "--sleep-interval", "2",
+            ]
+        },
+    ]
+    
+    # Generic/YouTube strategies
+    generic_strategies = [
+        {
+            "name": "Standard with enhanced anti-detection",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "1", "--max-sleep-interval", "5",
+                "--extractor-retries", "3", "--fragment-retries", "3"
+            ]
+        },
+        {
+            "name": "Alternative User-Agent + Proxy-like headers",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"],
+            "options": [
+                "--add-header", "Accept-Language:en-US,en;q=0.9",
+                "--add-header", "Accept-Encoding:gzip, deflate, br",
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "2", "--max-sleep-interval", "8",
+                "--extractor-retries", "5"
+            ]
+        },
+        {
+            "name": "iOS User-Agent simulation",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"],
+            "options": [
+                "--add-header", "Accept:text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "3", "--max-sleep-interval", "10",
+                "--extractor-retries", "5"
+            ]
+        },
+        {
+            "name": "Embedded player extraction",
+            "base_cmd": ["yt-dlp", "--cookies", "cookies.txt", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"],
+            "options": [
+                "--extractor-args", "youtube:player_client=web,tv",
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "4", "--max-sleep-interval", "12",
+                "--extractor-retries", "3"
+            ]
+        },
+        {
+            "name": "Anonymous with reduced quality",
+            "base_cmd": ["yt-dlp", "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"],
+            "options": [
+                "--no-write-info-json", "--no-write-description", "--no-write-thumbnail",
+                "--sleep-interval", "5", "--max-sleep-interval", "15",
+                "--extractor-retries", "8",
+                "--socket-timeout", "30"
+            ]
+        }
+    ]
+    
+    # Select strategies based on platform - try platform-specific first, then generic
+    if platform == 'instagram':
+        strategies = instagram_strategies + generic_strategies
+    elif platform == 'facebook':
+        strategies = facebook_strategies + generic_strategies
+    else:
+        strategies = generic_strategies
+    
+    for i, strategy in enumerate(strategies):
+        print(f"Trying strategy {i+1}: {strategy['name']}")
+        
+        # Use the strategy's specific base command
+        cmd = strategy["base_cmd"].copy()
+        cmd.extend(strategy["options"])
+        
+        # Add format and output options with more conservative settings for later strategies
+        if is_audio:
+            cmd.extend([
+                "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0",
+                "--format", "bestaudio/worst"
+            ])
+        else:
+            # Use progressively more conservative quality settings
+            if i == 0:
+                cmd.extend(["--format", "best[height<=720]/best[height<=480]/best"])
+            elif i <= 2:
+                cmd.extend(["--format", "best[height<=480]/best[height<=360]/worst"])
+            else:
+                cmd.extend(["--format", "worst/best"])
+        
+        # Add playlist/output options with sanitized filenames
+        # Use --restrict-filenames for cleaner filenames on some platforms
+        if platform in ['instagram', 'facebook', 'tiktok', 'twitter']:
+            # For social media, use a cleaner output template that handles missing titles
+            if is_playlist:
+                cmd.extend(["-i", "--yes-playlist", 
+                           "-o", f"{download_dir}/%(playlist)s/%(playlist_index)s - %(title,.100)s.%(ext)s",
+                           "--windows-filenames"])  # Removes characters that are problematic
+            else:
+                cmd.extend(["--no-playlist", 
+                           "-o", f"{download_dir}/%(title,.100)s [%(id)s].%(ext)s",
+                           "--windows-filenames"])
+        else:
+            if is_playlist:
+                cmd.extend(["-i", "--yes-playlist", "-o", f"{download_dir}/%(playlist)s/%(playlist_index)s - %(title)s.%(ext)s"])
+            else:
+                cmd.extend(["--no-playlist", "-o", f"{download_dir}/%(title)s.%(ext)s"])
+        
+        cmd.append(url)
+        
+        print(f"Command: {' '.join(cmd[:8])}...{cmd[-1]}")  # Shortened output for readability
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        
+        if result.returncode == 0:
+            print(f"✅ Success with strategy: {strategy['name']}")
+            return result
+        else:
+            print(f"❌ Strategy {i+1} failed: {result.stderr[:200]}...")  # Truncate long errors
+            if i < len(strategies) - 1:
+                print("Trying next strategy...")
+                time.sleep(3 + i)  # Longer waits between attempts
+    
+    print("❌ All download strategies failed")
+    return result  # Return the last failed result
+
+@app.route("/health")
+def health_check():
+    """Health check endpoint for Coolify and load balancers"""
+    return jsonify({"status": "healthy", "service": "ytdl", "port": 5001}), 200
 
 # Run Flask app
 if __name__ == "__main__":
