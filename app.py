@@ -632,6 +632,182 @@ def download_with_fallback(url, download_dir, is_audio=False, is_playlist=False)
     print("❌ All download strategies failed")
     return result  # Return the last failed result
 
+def transcribe_video_file(video_path):
+    """Transcribe video using SFSpeechRecognizer (macOS only)"""
+    import platform
+
+    # Check if running on macOS
+    if platform.system() != 'Darwin':
+        raise Exception("Transcription with SFSpeechRecognizer requires macOS")
+
+    # Get the Swift script path (use chunked version for better performance)
+    script_path = os.path.join(os.path.dirname(__file__), 'transcribe_video_chunked.swift')
+
+    if not os.path.exists(script_path):
+        raise Exception("Transcription script not found")
+
+    # Generate output path for SRT file
+    video_url = os.path.splitext(video_path)[0]
+    srt_path = f"{video_url}.srt"
+
+    # Create a temporary audio file path
+    temp_audio_path = f"{video_url}_temp_audio.m4a"
+    audio_extracted = False
+
+    print(f"Transcribing: {video_path}")
+
+    try:
+        # Step 1: Extract audio from video using ffmpeg
+        print("Step 1: Extracting audio from video...")
+        extract_result = subprocess.run(
+            ['ffmpeg', '-i', video_path, '-vn', '-acodec', 'copy', '-y', temp_audio_path],
+            capture_output=True,
+            text=True,
+            timeout=120  # 2 minute timeout for extraction
+        )
+
+        if extract_result.returncode != 0:
+            # If copy fails, try re-encoding
+            print("Direct audio copy failed, trying with re-encoding...")
+            extract_result = subprocess.run(
+                ['ffmpeg', '-i', video_path, '-vn', '-acodec', 'aac', '-b:a', '128k', '-y', temp_audio_path],
+                capture_output=True,
+                text=True,
+                timeout=120
+            )
+
+            if extract_result.returncode != 0:
+                raise Exception(f"Failed to extract audio: {extract_result.stderr}")
+
+        if not os.path.exists(temp_audio_path):
+            raise Exception("Audio extraction completed but file not found")
+
+        audio_extracted = True
+        print(f"✓ Audio extracted to: {temp_audio_path}")
+
+        # Step 2: Transcribe the audio file
+        print("Step 2: Transcribing audio...")
+        print(f"Output will be: {srt_path}")
+
+        result = subprocess.run(
+            ['swift', script_path, temp_audio_path, srt_path],
+            capture_output=True,
+            text=True,
+            timeout=300  # 5 minute timeout for transcription
+        )
+
+        print("Swift script output:", result.stdout)
+
+        if result.returncode != 0:
+            print("Swift script errors:", result.stderr)
+            raise Exception(f"Transcription failed: {result.stderr}")
+
+        # Check if SRT file was created
+        if os.path.exists(srt_path):
+            print(f"✓ Transcription completed: {srt_path}")
+            return srt_path
+        else:
+            raise Exception("SRT file was not created")
+
+    except subprocess.TimeoutExpired:
+        raise Exception("Transcription timed out")
+    except Exception as e:
+        raise Exception(f"Transcription error: {str(e)}")
+    finally:
+        # Clean up temporary audio file
+        if audio_extracted and os.path.exists(temp_audio_path):
+            try:
+                os.remove(temp_audio_path)
+                print(f"✓ Cleaned up temporary audio file")
+            except Exception as e:
+                print(f"Warning: Could not delete temporary audio file: {e}")
+
+@app.route("/extract_audio/<path:filename>", methods=["POST"])
+def extract_audio(filename):
+    """Extract audio from a video file"""
+    try:
+        from urllib.parse import unquote
+        filename = unquote(filename)
+
+        video_path = os.path.join(DOWNLOAD_DIR, filename)
+
+        if not os.path.exists(video_path):
+            return jsonify({"success": False, "message": "Video file not found"}), 404
+
+        # Check if it's a video file
+        video_extensions = ['.mp4', '.avi', '.mkv', '.mov', '.wmv', '.flv', '.webm']
+        if not any(filename.lower().endswith(ext) for ext in video_extensions):
+            return jsonify({"success": False, "message": "File is not a video file"}), 400
+
+        # Generate output audio filename
+        base_name = os.path.splitext(filename)[0]
+        audio_filename = f"{base_name}.mp3"
+        audio_path = os.path.join(DOWNLOAD_DIR, audio_filename)
+
+        # Check if audio file already exists
+        if os.path.exists(audio_path):
+            return jsonify({
+                "success": True,
+                "message": "Audio file already exists",
+                "audio_file": audio_filename,
+                "download_url": f"/download/{audio_filename}"
+            })
+
+        print(f"Extracting audio from: {video_path}")
+
+        # Extract audio using ffmpeg
+        result = subprocess.run(
+            ['ffmpeg', '-i', video_path, '-vn', '-acodec', 'libmp3lame', '-q:a', '2', '-y', audio_path],
+            capture_output=True,
+            text=True,
+            timeout=120
+        )
+
+        if result.returncode != 0:
+            print(f"Error extracting audio: {result.stderr}")
+            return jsonify({"success": False, "message": f"Failed to extract audio: {result.stderr[:200]}"}), 500
+
+        if not os.path.exists(audio_path):
+            return jsonify({"success": False, "message": "Audio extraction completed but file not found"}), 500
+
+        print(f"✓ Audio extracted to: {audio_path}")
+
+        return jsonify({
+            "success": True,
+            "message": "Audio extracted successfully",
+            "audio_file": audio_filename,
+            "download_url": f"/download/{audio_filename}"
+        })
+
+    except subprocess.TimeoutExpired:
+        return jsonify({"success": False, "message": "Audio extraction timed out"}), 500
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 500
+
+@app.route("/check_audio/<path:filename>")
+def check_audio(filename):
+    """Check if an audio file exists for a video"""
+    try:
+        from urllib.parse import unquote
+        filename = unquote(filename)
+
+        # Get the potential audio filename
+        base_name = os.path.splitext(filename)[0]
+        audio_filename = f"{base_name}.mp3"
+        audio_path = os.path.join(DOWNLOAD_DIR, audio_filename)
+
+        if os.path.exists(audio_path):
+            return jsonify({
+                "exists": True,
+                "audio_file": audio_filename,
+                "download_url": f"/download/{audio_filename}"
+            })
+        else:
+            return jsonify({"exists": False})
+
+    except Exception as e:
+        return jsonify({"exists": False, "error": str(e)}), 500
+
 @app.route("/health")
 def health_check():
     """Health check endpoint for Coolify and load balancers"""

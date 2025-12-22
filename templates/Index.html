@@ -214,9 +214,30 @@
         .file-actions {
             display: flex;
             gap: 10px;
+            flex-wrap: wrap;
         }
         .file-type-icon {
             margin-right: 8px;
+        }
+        .btn-audio {
+            background-color: #9b59b6;
+            color: white;
+        }
+        .btn-audio:hover {
+            background-color: #8e44ad;
+        }
+        .audio-status {
+            font-size: 0.85em;
+            color: #9b59b6;
+            margin-top: 5px;
+        }
+        .audio-link {
+            color: #27ae60;
+            text-decoration: none;
+            font-weight: bold;
+        }
+        .audio-link:hover {
+            text-decoration: underline;
         }
         .downloads-header {
             display: flex;
@@ -758,8 +779,11 @@
                     let fileListHtml = '';
                     files.forEach(file => {
                         const icon = getFileIcon(file.type);
+                        const canExtractAudio = file.type === 'video';
+                        const fileId = btoa(file.name).replace(/[^a-zA-Z0-9]/g, '');
+
                         fileListHtml += `
-                            <div class="file-item">
+                            <div class="file-item" id="file-${fileId}">
                                 <div class="file-info">
                                     <div class="file-name">
                                         <span class="file-type-icon">${icon}</span>
@@ -768,16 +792,27 @@
                                     <div class="file-meta">
                                         ${file.size_formatted} • Modified: ${file.modified}
                                     </div>
+                                    <div id="audio-status-${fileId}" class="audio-status"></div>
                                 </div>
                                 <div class="file-actions">
                                     <a href="/download/${encodeURIComponent(file.name)}" class="btn btn-primary btn-small">Download</a>
+                                    ${canExtractAudio ? `<button class="btn btn-audio btn-small" onclick="extractAudioFile('${escapeHtml(file.name)}', '${fileId}')">Extract Audio</button>` : ''}
                                     <button class="btn btn-danger btn-small" onclick="deleteFile('${escapeHtml(file.name)}')">Delete</button>
                                 </div>
                             </div>
                         `;
                     });
-                    
+
                     fileListElement.innerHTML = fileListHtml;
+
+                    // Check for existing audio files
+                    files.forEach(file => {
+                        const canExtractAudio = file.type === 'video';
+                        if (canExtractAudio) {
+                            const fileId = btoa(file.name).replace(/[^a-zA-Z0-9]/g, '');
+                            checkExistingAudio(file.name, fileId);
+                        }
+                    });
                 })
                 .catch(error => {
                     loadingElement.style.display = 'none';
@@ -854,7 +889,79 @@
             div.textContent = text;
             return div.innerHTML;
         }
-        
+
+        // Audio extraction functions
+        function checkExistingAudio(filename, fileId) {
+            fetch(`/check_audio/${encodeURIComponent(filename)}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.exists) {
+                        const statusElement = document.getElementById(`audio-status-${fileId}`);
+                        if (statusElement) {
+                            statusElement.innerHTML = `🎵 <a href="${data.download_url}" class="audio-link" download>Download MP3</a>`;
+                        }
+                    }
+                })
+                .catch(error => {
+                    console.error('Error checking audio:', error);
+                });
+        }
+
+        function extractAudioFile(filename, fileId) {
+            const statusElement = document.getElementById(`audio-status-${fileId}`);
+            const extractButton = document.querySelector(`#file-${fileId} .btn-audio`);
+
+            if (!confirm(`Extract audio from "${filename}"?`)) {
+                return;
+            }
+
+            // Show loading state
+            if (statusElement) {
+                statusElement.innerHTML = '⏳ Extracting audio...';
+            }
+            if (extractButton) {
+                extractButton.disabled = true;
+                extractButton.textContent = 'Extracting...';
+            }
+
+            fetch(`/extract_audio/${encodeURIComponent(filename)}`, {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    if (statusElement) {
+                        statusElement.innerHTML = `✅ <a href="${data.download_url}" class="audio-link" download>Download MP3</a>`;
+                    }
+                    alert(`Audio extracted successfully!\n\nMP3 file: ${data.audio_file}`);
+                } else {
+                    if (statusElement) {
+                        statusElement.innerHTML = `❌ Extraction failed: ${data.message}`;
+                    }
+                    alert(`Audio extraction failed: ${data.message}`);
+                }
+
+                // Re-enable button
+                if (extractButton) {
+                    extractButton.disabled = false;
+                    extractButton.textContent = 'Extract Audio';
+                }
+            })
+            .catch(error => {
+                if (statusElement) {
+                    statusElement.innerHTML = `❌ Error: ${error.message}`;
+                }
+                alert(`Error: ${error.message}`);
+                console.error('Audio extraction error:', error);
+
+                // Re-enable button
+                if (extractButton) {
+                    extractButton.disabled = false;
+                    extractButton.textContent = 'Extract Audio';
+                }
+            });
+        }
+
         // Downloads functionality integrated with existing showTab override above
     </script>
 </body>
