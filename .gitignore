@@ -1,0 +1,10 @@
+# Browser authentication and session data
+cookies*.txt
+
+# Local Python and application artifacts
+__pycache__/
+*.py[cod]
+app.log
+
+# macOS metadata
+.DS_Store
